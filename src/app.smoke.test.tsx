@@ -7,6 +7,7 @@ import InspectorPanel from './panels/InspectorPanel';
 import SolvePanel from './panels/SolvePanel';
 import NotebookPanel from './panels/NotebookPanel';
 import BenchmarkPanel from './panels/BenchmarkPanel';
+import SensitivityPanel from './panels/SensitivityPanel';
 
 /**
  * 不依赖浏览器的渲染冒烟：把整棵 React 树（含 SVG 画布与四个面板）
@@ -20,6 +21,7 @@ describe('React 工作台渲染冒烟', () => {
     expect(html).toContain('选择/拖动');
     expect(html).toContain('实验簿');
     expect(html).toContain('64节点基准');
+    expect(html).toContain('直流灵敏度');
     // 默认草稿是基础分压样例，求解报告应出现 10V / 5V 精确结果
     expect(html).toContain('节点电位');
     expect(html).toContain('逐节点 KCL');
@@ -39,8 +41,8 @@ describe('React 工作台渲染冒烟', () => {
     expect(html).toContain('W_V1q');
   });
 
-  it('四个右侧面板均可渲染（含空状态）', () => {
-    for (const Panel of [InspectorPanel, SolvePanel, NotebookPanel, BenchmarkPanel]) {
+  it('五个右侧面板均可渲染（含空状态）', () => {
+    for (const Panel of [InspectorPanel, SolvePanel, NotebookPanel, BenchmarkPanel, SensitivityPanel]) {
       const html = renderToString(
         <WorkbenchProvider>
           <Panel />
@@ -60,5 +62,13 @@ describe('React 工作台渲染冒烟', () => {
       </WorkbenchProvider>,
     );
     expect(bm).toContain('64 节点电压源树');
+    const sens = renderToString(
+      <WorkbenchProvider>
+        <SensitivityPanel />
+      </WorkbenchProvider>,
+    );
+    // 默认基础分压样例为唯一解，灵敏度页应出现前置条件与场景按钮。
+    expect(sens).toContain('直流灵敏度检查器');
+    expect(sens).toContain('512R×1 探针');
   });
 });

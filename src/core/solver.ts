@@ -386,18 +386,40 @@ export function diagnoseVoltageConflicts(netlist: Netlist): ConflictInfo[] {
 
 // ---------- 主求解 ----------
 
-export function solveNetlist(netlist: Netlist): SolveReport {
-  const t0 = (globalThis as { performance?: { now: () => number } }).performance?.now?.() ?? Date.now();
-  const conflicts = diagnoseVoltageConflicts(netlist);
+/**
+ * 联合改进节点法（MNA）方程组组装结果。
+ * 未知量布局：[0..nv-1] 为非参考节点电位（顺序同 voltageNodes），
+ * [nv..] 为每条理想电压源的同向电流（顺序同 vBranches）。
+ * 行布局：[0..kclCount-1] 为各非参考节点 KCL（出流和为 0），
+ * 其后为每条电压源的约束 Vp−Vq=E。
+ * 灵敏度模块复用同一组装器，保证 A(R)x=b(R) 与求解报告严格同构。
+ */
+export interface MnaSystem {
+  A: Rat[][];
+  b: Rat[];
+  voltageNodes: Netlist['nodes'];
+  vcolOf: Map<string, number>;
+  vBranches: NetBranch[];
+  jcolOf: Map<string, number>;
+  groundId: string | null;
+  nv: number;
+  nUnknown: number;
+  kclCount: number;
+  constraintCount: number;
+  nRows: number;
+  /** 节点 id -> KCL 行号（仅非参考节点）。 */
+  kclRowOf: Map<string, number>;
+}
 
+export function assembleMna(netlist: Netlist): MnaSystem {
   const groundId = netlist.groundNodeId;
   // 电压未知节点：有地时排除 GND（固定 0）；无地时全部节点都是未知。
   const voltageNodes = netlist.nodes.filter((n) => n.id !== groundId);
   const vcolOf = new Map<string, number>();
   voltageNodes.forEach((n, i) => vcolOf.set(n.id, i));
-  const vBranches = netlist.branches.filter((b) => b.kind === 'V');
+  const vBranches = netlist.branches.filter((br) => br.kind === 'V');
   const jcolOf = new Map<string, number>();
-  vBranches.forEach((b, i) => jcolOf.set(b.id, voltageNodes.length + i));
+  vBranches.forEach((br, i) => jcolOf.set(br.id, voltageNodes.length + i));
 
   const nv = voltageNodes.length;
   const nUnknown = nv + vBranches.length;
@@ -407,6 +429,8 @@ export function solveNetlist(netlist: Netlist): SolveReport {
 
   const A: Rat[][] = Array.from({ length: nRows }, () => Array.from({ length: nUnknown }, () => R0));
   const b: Rat[] = Array.from({ length: nRows }, () => R0);
+  const kclRowOf = new Map<string, number>();
+  voltageNodes.forEach((n, row) => kclRowOf.set(n.id, row));
 
   const vcol = (nodeId: string): number | null => {
     if (nodeId === groundId) return null;
@@ -454,6 +478,21 @@ export function solveNetlist(netlist: Netlist): SolveReport {
     if (cq !== null) A[row][cq] = sub(A[row][cq], R1);
     b[row] = br.value;
   });
+
+  return {
+    A, b, voltageNodes, vcolOf, vBranches, jcolOf, groundId,
+    nv, nUnknown, kclCount, constraintCount, nRows, kclRowOf,
+  };
+}
+
+export function solveNetlist(netlist: Netlist): SolveReport {
+  const t0 = (globalThis as { performance?: { now: () => number } }).performance?.now?.() ?? Date.now();
+  const conflicts = diagnoseVoltageConflicts(netlist);
+
+  const {
+    A, b, voltageNodes, vcolOf, vBranches, jcolOf, groundId,
+    nv, nUnknown, kclCount, constraintCount, nRows,
+  } = assembleMna(netlist);
 
   const raw: LinSolveResult = solveLinearSystem(A, b);
 

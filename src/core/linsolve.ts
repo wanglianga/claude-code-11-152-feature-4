@@ -208,4 +208,186 @@ export function residualCheck(A: Rat[][], b: Rat[], x: Rat[]): Rat[] {
   });
 }
 
+// ---------- 精确有理数 LU 分解（部分主元）与多右端回代 ----------
+//
+// 灵敏度分析要在同一个工作点反复解 A z = r（前向法每个参数一次、
+// 伴随法每个观测一次 Aᵀλ = c）。RREF 每次右端都整体重消，代价高；
+// 这里对 A 做一次 PA=LU 分解，之后每个新右端只做前向/回向代入，
+// 并显式统计新增右端、回代步与分数运算，供“真实计算量”核对。
+// A 必须非奇异（基础解唯一），否则抛出错误——灵敏度不允许建立在
+// 含自由项的解上。
+
+export interface LUStats {
+  /** 分解阶段分数运算次数 */
+  factorOps: number;
+  /** 分解阶段行交换次数 */
+  rowSwaps: number;
+  /** 已完成的回代（含转置回代）次数，每次对应一个真正求解的右端 */
+  solves: number;
+  /** 回代阶段累计分数运算次数 */
+  backSubOps: number;
+  /** 分解耗时（ms） */
+  factorMs: number;
+}
+
+export interface LUFactorization {
+  n: number;
+  /** 合并存储的 L/IU：i>j 为 L[i][j]，i<=j 为 U[i][j]（L 对角恒为 1）。 */
+  LU: Rat[][];
+  /** 行置换：P A = L U，perm[i] 为原矩阵行号。 */
+  perm: number[];
+  stats: LUStats;
+}
+
+export function luFactorize(A: Rat[][]): LUFactorization {
+  const t0 = (globalThis as { performance?: { now: () => number } }).performance?.now?.() ?? Date.now();
+  const n = A.length;
+  if (n === 0) throw new Error('LU 分解不支持 0 阶矩阵');
+  if (A.some((row) => row.length !== n)) throw new Error('LU 分解要求方阵');
+  const LU: Rat[][] = A.map((row) => [...row]);
+  const perm = Array.from({ length: n }, (_, i) => i);
+  let factorOps = 0;
+  let rowSwaps = 0;
+  const op = (x: Rat, y: Rat, kind: 'mul' | 'sub' | 'div'): Rat => {
+    factorOps++;
+    return kind === 'mul' ? mul(x, y) : kind === 'div' ? div(x, y) : sub(x, y);
+  };
+
+  for (let k = 0; k < n; k++) {
+    // 部分主元：在第 k 列 k..n-1 行中选绝对值最大者（精确交叉相乘比较，避免主元膨胀）。
+    let pivot = k;
+    for (let i = k + 1; i < n; i++) {
+      if (absRatGreater(LU[i][k], LU[pivot][k])) pivot = i;
+    }
+    if (isZero(LU[pivot][k])) throw new Error(`LU 分解在第 ${k} 步遇到零主元：矩阵奇异，基础解不唯一，不能计算灵敏度`);
+    if (pivot !== k) {
+      const tmp = LU[k];
+      LU[k] = LU[pivot];
+      LU[pivot] = tmp;
+      const t = perm[k];
+      perm[k] = perm[pivot];
+      perm[pivot] = t;
+      rowSwaps++;
+    }
+    const piv = LU[k][k];
+    for (let i = k + 1; i < n; i++) {
+      if (isZero(LU[i][k])) continue;
+      LU[i][k] = op(LU[i][k], piv, 'div'); // L[i][k]
+      const lik = LU[i][k];
+      for (let j = k + 1; j < n; j++) {
+        LU[i][j] = op(LU[i][j], op(lik, LU[k][j], 'mul'), 'sub');
+      }
+    }
+  }
+  const t1 = (globalThis as { performance?: { now: () => number } }).performance?.now?.() ?? Date.now();
+  return {
+    n,
+    LU,
+    perm,
+    stats: {
+      factorOps,
+      rowSwaps,
+      solves: 0,
+      backSubOps: 0,
+      factorMs: Math.round((t1 - t0) * 1000) / 1000,
+    },
+  };
+}
+
+/** |a| > |b| 的精确比较：分母恒正，交叉相乘即可。 */
+function absRatGreater(a: Rat, b: Rat): boolean {
+  const an = a.n < 0n ? -a.n : a.n;
+  const bn = b.n < 0n ? -b.n : b.n;
+  return an * b.d > bn * a.d;
+}
+
+/** 解 L y = b（L 为单位下三角，合并存储于 LU 下三角）。 */
+function forwardSub(LU: Rat[][], b: Rat[], ops: { count: number }): Rat[] {
+  const n = LU.length;
+  const y: Rat[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = b[i];
+    for (let j = 0; j < i; j++) {
+      ops.count++;
+      s = sub(s, mul(LU[i][j], y[j]));
+    }
+    y[i] = s; // L 对角为 1，无需归一
+  }
+  return y;
+}
+
+/** 解 U x = y（U 为上三角，合并存储于 LU 上三角含对角）。 */
+function backSub(LU: Rat[][], y: Rat[], ops: { count: number }): Rat[] {
+  const n = LU.length;
+  const x: Rat[] = new Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    let s = y[i];
+    for (let j = i + 1; j < n; j++) {
+      ops.count++;
+      s = sub(s, mul(LU[i][j], x[j]));
+    }
+    ops.count++;
+    x[i] = div(s, LU[i][i]);
+  }
+  return x;
+}
+
+/**
+ * 解 A x = b（A 已做 PA=LU 分解）。b 不被修改；内部按置换 P 重排。
+ * 每调用一次即一个“真正新增右端”的完整回代，计数写入因子统计。
+ */
+export function luSolve(lu: LUFactorization, b: Rat[]): Rat[] {
+  if (b.length !== lu.n) throw new Error('luSolve 右端长度与矩阵阶数不一致');
+  const ops = { count: 0 };
+  const pb = lu.perm.map((i) => b[i]);
+  const y = forwardSub(lu.LU, pb, ops);
+  const x = backSub(lu.LU, y, ops);
+  lu.stats.solves++;
+  lu.stats.backSubOps += ops.count;
+  return x;
+}
+
+/**
+ * 解 Aᵀ λ = c（伴随法）。由 PA=LU 得 A = PᵀLU，故
+ * Aᵀ = Uᵀ Lᵀ P，方程 Uᵀ Lᵀ (Pλ) = c：
+ * 先对 Uᵀ（下三角）前向代入解 Uᵀz=c、再对 Lᵀ（单位上三角）回代解 Lᵀw=z，
+ * 最后 λ = Pᵀw（按行置换还原）。
+ * 每调用一次即一个伴随量 λ 的完整求解，单独计数。
+ */
+export function luSolveTranspose(lu: LUFactorization, c: Rat[]): Rat[] {
+  if (c.length !== lu.n) throw new Error('luSolveTranspose 右端长度与矩阵阶数不一致');
+  const ops = { count: 0 };
+  const n = lu.n;
+  const LU = lu.LU;
+
+  // Uᵀ z = c：Uᵀ 是下三角，对角元为 U[i][i]（非 1，需归一）。
+  const z: Rat[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = c[i];
+    for (let j = 0; j < i; j++) {
+      ops.count++;
+      s = sub(s, mul(LU[j][i], z[j])); // (Uᵀ)[i][j] = U[j][i]
+    }
+    ops.count++;
+    z[i] = div(s, LU[i][i]);
+  }
+  // Lᵀ w = z：Lᵀ 是单位上三角。
+  const w: Rat[] = new Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    let s = z[i];
+    for (let j = i + 1; j < n; j++) {
+      ops.count++;
+      s = sub(s, mul(LU[j][i], w[j])); // (Lᵀ)[i][j] = L[j][i]
+    }
+    w[i] = s;
+  }
+  // λ = Pᵀ w：置换前第 perm[i] 行对应现在的第 i 行。
+  const lambda: Rat[] = new Array(n);
+  for (let i = 0; i < n; i++) lambda[lu.perm[i]] = w[i];
+
+  lu.stats.solves++;
+  lu.stats.backSubOps += ops.count;
+  return lambda;
+}
+
 export { eq as ratEq };

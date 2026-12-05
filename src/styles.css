@@ -385,6 +385,49 @@ input { font-family: inherit; }
   max-width: 80vw;
 }
 
+/* ============ 直流灵敏度 ============ */
+.check-scroll { max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; display: flex; flex-direction: column; gap: 4px; background: #fcfdff; }
+.check-scroll .check-label { font-weight: 500; }
+.pick-title { margin: 10px 0 6px; font-size: 12.5px; color: var(--ink-2); }
+.pert-h { max-width: 110px; flex: 0 0 110px !important; }
+.joint-row { margin-top: 12px; }
+
+/* 热图：红正蓝负，5 档幅值，零值中性灰 */
+.heat-strip { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0 8px; }
+.heat-cell {
+  width: 30px; height: 26px; border: 1px solid rgba(15, 23, 42, 0.18); border-radius: 5px;
+  cursor: pointer; padding: 0; display: grid; place-items: center; transition: transform 0.06s ease;
+}
+.heat-cell:hover { transform: translateY(-2px); border-color: var(--ink); z-index: 2; }
+.heat-cell-id { font-size: 8px; font-family: var(--mono); color: rgba(15, 23, 42, 0.72); pointer-events: none; }
+.heat-pos.heat-m0 { background: #fee2e2; }
+.heat-pos.heat-m1 { background: #fecaca; }
+.heat-pos.heat-m2 { background: #fca5a5; }
+.heat-pos.heat-m3 { background: #f87171; }
+.heat-pos.heat-m4 { background: #dc2626; }
+.heat-pos.heat-m4 .heat-cell-id { color: #fff; }
+.heat-neg.heat-m0 { background: #dbeafe; }
+.heat-neg.heat-m1 { background: #bfdbfe; }
+.heat-neg.heat-m2 { background: #93c5fd; }
+.heat-neg.heat-m3 { background: #60a5fa; }
+.heat-neg.heat-m4 { background: #2563eb; }
+.heat-neg.heat-m4 .heat-cell-id { color: #fff; }
+.heat-zero { background: #f1f5f9; border-style: dashed; }
+.heat-sel { outline: 2.5px solid var(--ink); outline-offset: 1px; }
+
+/* 扰动双列 */
+.dual-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.dual-card { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; background: #f8fafc; }
+.dual-card.dual-real { border-left: 4px solid var(--ok); background: #f0fdf4; }
+.dual-card h4 { margin: 0 0 6px; font-size: 12.5px; }
+.dual-line { font-size: 12.5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+
+/* 盖章溯源 */
+.trace-box { display: flex; flex-direction: column; gap: 8px; }
+.trace-summary { display: flex; gap: 7px; flex-wrap: wrap; }
+.trace-box .formula { background: #f0f9ff; border-left: 3px solid #0ea5e9; padding: 7px 10px; border-radius: 0 8px 8px 0; line-height: 1.6; }
+.explicit-note { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; line-height: 1.6; }
+
 /* ============ 滚动条 ============ */
 .panel-scroll::-webkit-scrollbar, .kcl-eq::-webkit-scrollbar { width: 9px; height: 9px; }
 .panel-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 6px; border: 2px solid #fff; }

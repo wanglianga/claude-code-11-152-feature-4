@@ -6,6 +6,7 @@ import InspectorPanel from './panels/InspectorPanel';
 import SolvePanel from './panels/SolvePanel';
 import NotebookPanel from './panels/NotebookPanel';
 import BenchmarkPanel from './panels/BenchmarkPanel';
+import SensitivityPanel from './panels/SensitivityPanel';
 
 const TOOLS: { tool: Tool; label: string; title: string; color?: string }[] = [
   { tool: 'select', label: '选择/拖动', title: '选择、拖动元件与导线，Delete 删除' },
@@ -109,12 +110,16 @@ function Shell() {
             <button className={`tab ${wb.tab === 'bench' ? 'active' : ''}`} onClick={() => wb.setTab('bench')}>
               64节点基准
             </button>
+            <button className={`tab ${wb.tab === 'sensitivity' ? 'active' : ''}`} onClick={() => wb.setTab('sensitivity')}>
+              直流灵敏度
+            </button>
           </nav>
           <div className="tab-content">
             {wb.tab === 'inspect' && <InspectorPanel />}
             {wb.tab === 'solve' && <SolvePanel />}
             {wb.tab === 'notebook' && <NotebookPanel />}
             {wb.tab === 'bench' && <BenchmarkPanel />}
+            {wb.tab === 'sensitivity' && <SensitivityPanel />}
           </div>
         </aside>
       </div>

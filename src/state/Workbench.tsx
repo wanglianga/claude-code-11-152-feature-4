@@ -8,7 +8,7 @@ import React, {
 import type { CircuitDraft, PortRef } from '../core/types';
 import { EMPTY_DRAFT } from '../core/types';
 import { solveDraft, SolveReport, evaluateReportRats, Evaluation } from '../core/solver';
-import { buildBasicDividerDraft, generateTreeDraft } from '../core/samples';
+import { buildBasicDividerDraft, generateTreeDraft, generateResistorGridDraft } from '../core/samples';
 import { runTreeBenchmark, benchmarkMarkdown, toBenchmarkSummary } from '../core/benchmark';
 import type { BenchmarkRecord, BenchmarkSummary } from '../core/benchmark';
 import {
@@ -27,7 +27,7 @@ export type Tool =
   | 'place-J'
   | 'place-GND';
 
-export type TabKey = 'inspect' | 'solve' | 'notebook' | 'bench';
+export type TabKey = 'inspect' | 'solve' | 'notebook' | 'bench' | 'sensitivity';
 
 export interface Probe {
   id: string;
@@ -87,6 +87,7 @@ interface WorkbenchContextValue {
   benchmarkHistory: BenchmarkStoredRecord[];
   runBenchmark: (n?: number) => Promise<void>;
   loadTreeDraft: (n?: number) => void;
+  loadGridDraft: () => void;
 }
 
 const WorkbenchContext = createContext<WorkbenchContextValue | null>(null);
@@ -404,6 +405,13 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     [loadDraft, showToast],
   );
 
+  const loadGridDraft = useCallback(() => {
+    loadDraft(generateResistorGridDraft());
+    setToolState('select');
+    setTab('sensitivity');
+    showToast('已载入 512 只电阻网格（20×12 单元格，10V 对角驱动）；在“直流灵敏度”页选探针与电阻');
+  }, [loadDraft, showToast]);
+
   const value: WorkbenchContextValue = {
     draft, tool, setTool: setToolState, selection, setSelection,
     probes, addProbe, removeProbe, clearProbes,
@@ -417,7 +425,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     toast, showToast,
     experiments, notebookBusy, refreshExperiments, saveCurrentExperiment,
     loadExperiment, removeExperiment,
-    benchmarkRecord, benchmarkBusy, benchmarkHistory, runBenchmark, loadTreeDraft,
+    benchmarkRecord, benchmarkBusy, benchmarkHistory, runBenchmark, loadTreeDraft, loadGridDraft,
   };
 
   return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;

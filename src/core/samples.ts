@@ -287,6 +287,105 @@ export function generateTreeDraft(opts: TreeGenOptions = {}): CircuitDraft {
   return b.draft;
 }
 
+/** 512 只电阻网格的固定规模：cols×rows 个单元格。 */
+export const GRID_512_COLS = 20;
+export const GRID_512_ROWS = 12;
+
+export function gridNodeJunctionId(r: number, c: number): string {
+  return `JG_${r}_${c}`;
+}
+export function gridHorizontalResistorId(r: number, c: number): string {
+  return `RH_${r}_${c}`;
+}
+export function gridVerticalResistorId(r: number, c: number): string {
+  return `RV_${r}_${c}`;
+}
+
+export interface ResistorGridOptions {
+  cols?: number;
+  rows?: number;
+  spacingX?: number;
+  spacingY?: number;
+  emf?: string;
+  resistance?: string;
+}
+
+/**
+ * 生成 cols×rows 单元格的纯电阻网格，左下角经一只理想电压源接地：
+ * - 节点 (cols+1)×(rows+1)，全部为显式结点；
+ * - 横向电阻 (rows+1)·cols 只，竖向电阻 rows·(cols+1) 只，
+ *   默认 20×12 → 260 + 252 = 512 只，全部 1kΩ；
+ * - 电压源 VG 接在 JG_0_0 与 GND 之间（默认 10V），全网唯一解。
+ * 元件/结点/导线全部使用确定性 ID，供灵敏度两个规模场景复用：
+ * 512 电阻 × 1 探针（伴随法为主）与 1 电阻 × 64 探针（前向法为主）。
+ */
+export function generateResistorGridDraft(opts: ResistorGridOptions = {}): CircuitDraft {
+  const cols = opts.cols ?? GRID_512_COLS;
+  const rows = opts.rows ?? GRID_512_ROWS;
+  const sx = opts.spacingX ?? 110;
+  const sy = opts.spacingY ?? 110;
+  const emf = opts.emf ?? '10';
+  const resistance = opts.resistance ?? '1000';
+  const x0 = 140;
+  const y0 = 140;
+  const b = new DraftBuilder();
+
+  const xOf = (c: number) => x0 + c * sx;
+  const yOf = (r: number) => y0 + r * sy;
+
+  // 结点网格。
+  const jref = new Map<string, PortRef>();
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c <= cols; c++) {
+      const j = b.junction(xOf(c), yOf(r), { id: gridNodeJunctionId(r, c), name: `网格(${r},${c})` });
+      jref.set(gridNodeJunctionId(r, c), DraftBuilder.jp(j));
+    }
+  }
+  const jp = (r: number, c: number): PortRef => jref.get(gridNodeJunctionId(r, c))!;
+
+  // 横向电阻：第 r 行结点带，c 与 c+1 之间（p 在左、q 在右）。
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const id = gridHorizontalResistorId(r, c);
+      const comp = b.comp('R', (xOf(c) + xOf(c + 1)) / 2, yOf(r), resistance, {
+        id,
+        rotation: 0,
+        name: `RH(${r},${c})`,
+      });
+      b.wire(jp(r, c), DraftBuilder.tp(comp, 'p'), [], { id: `W_${id}_p` });
+      b.wire(DraftBuilder.tp(comp, 'q'), jp(r, c + 1), [], { id: `W_${id}_q` });
+    }
+  }
+
+  // 竖向电阻：第 c 列结点带，r 与 r+1 之间（rotation=90 时 p 朝上、q 朝下）。
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c <= cols; c++) {
+      const id = gridVerticalResistorId(r, c);
+      const comp = b.comp('R', xOf(c), (yOf(r) + yOf(r + 1)) / 2, resistance, {
+        id,
+        rotation: 90,
+        name: `RV(${r},${c})`,
+      });
+      b.wire(jp(r, c), DraftBuilder.tp(comp, 'p'), [], { id: `W_${id}_p` });
+      b.wire(DraftBuilder.tp(comp, 'q'), jp(r + 1, c), [], { id: `W_${id}_q` });
+    }
+  }
+
+  // 左下角电压源（置于网格左侧，避免与 RV(0,0) 重叠）：
+  // rotation=180 使 p 朝右接 JG_0_0、q 朝左接 GND；Vp−Vq=E，故网格左下角为 E 伏。
+  const g = b.ground(x0 - 150, y0, { id: 'Ggrid' });
+  const vg = b.comp('V', x0 - 108, y0, emf, { id: 'VG', rotation: 180, name: `VG ${emf}V` });
+  b.wire(DraftBuilder.tp(vg, 'p'), jp(0, 0), [], { id: 'W_VG_p' });
+  b.wire(DraftBuilder.tp(vg, 'q'), DraftBuilder.gp(g), [], { id: 'W_VG_q' });
+
+  // 对角结点直接接地，形成 10V → 网格 → GND 的回流路径；
+  // 否则全网只挂在理想源一端，无电流、所有节点等电位，灵敏度全为 0。
+  const g2 = b.ground(xOf(cols) + 60, yOf(rows), { id: 'Ggrid2' });
+  b.wire(jp(rows, cols), DraftBuilder.gp(g2), [{ x: xOf(cols) + 60, y: yOf(rows) }], { id: 'W_GRID_RETURN' });
+
+  return b.draft;
+}
+
 /** 实验簿内置案例元数据（文档本身不含任何预填测量值）。 */
 export interface BuiltinCase {
   key: string;
